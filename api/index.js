@@ -1,13 +1,36 @@
 const { addonBuilder, getRouter } = require('stremio-addon-sdk');
 
-const TWITCH_CLIENT_ID = process.env.TWITCH_CLIENT_ID;
-const TWITCH_CLIENT_SECRET = process.env.TWITCH_CLIENT_SECRET;
+const TWITCH_CLIENT_ID = process.env.TWITCH_CLIENT_ID?.trim();
+const TWITCH_CLIENT_SECRET = process.env.TWITCH_CLIENT_SECRET?.trim();
 
 let cachedToken = null;
 let tokenExpiresAt = 0;
+let loggedEnvCheck = false;
+
+function logEnvDiagnostics() {
+  if (loggedEnvCheck) return;
+  loggedEnvCheck = true;
+
+  console.log('Twitch env check:', {
+    hasId: Boolean(TWITCH_CLIENT_ID),
+    idLen: TWITCH_CLIENT_ID ? TWITCH_CLIENT_ID.length : 0,
+    hasSecret: Boolean(TWITCH_CLIENT_SECRET),
+    secretLen: TWITCH_CLIENT_SECRET ? TWITCH_CLIENT_SECRET.length : 0,
+  });
+}
 
 async function getTwitchToken() {
-  if (cachedToken && Date.now() < tokenExpiresAt) return cachedToken;
+  logEnvDiagnostics();
+
+  if (!TWITCH_CLIENT_ID || !TWITCH_CLIENT_SECRET) {
+    throw new Error(
+      'Variáveis TWITCH_CLIENT_ID ou TWITCH_CLIENT_SECRET ausentes no ambiente'
+    );
+  }
+
+  if (cachedToken && Date.now() < tokenExpiresAt) {
+    return cachedToken;
+  }
 
   const params = new URLSearchParams({
     client_id: TWITCH_CLIENT_ID,
@@ -15,12 +38,17 @@ async function getTwitchToken() {
     grant_type: 'client_credentials',
   });
 
-  const res = await fetch(`https://id.twitch.tv/oauth2/token?${params}`, {
+  const res = await fetch('https://id.twitch.tv/oauth2/token', {
     method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: params.toString(),
   });
 
   if (!res.ok) {
-    throw new Error(`Falha ao obter token Twitch: ${res.status}`);
+    const details = await res.text();
+    throw new Error(`Falha ao obter token Twitch: ${res.status} - ${details}`);
   }
 
   const data = await res.json();
@@ -31,7 +59,7 @@ async function getTwitchToken() {
 
 const manifest = {
   id: 'org.exemplo.twitch',
-  version: '0.1.0',
+  version: '0.1.1',
   name: 'Twitch Live Catalog',
   description: 'Catálogo de transmissões ao vivo da Twitch no Stremio',
   resources: ['catalog', 'stream'],
@@ -50,43 +78,52 @@ const manifest = {
 const builder = new addonBuilder(manifest);
 
 builder.defineCatalogHandler(async ({ extra }) => {
-  const token = await getTwitchToken();
-  const url = new URL('https://api.twitch.tv/helix/streams');
-  url.searchParams.set('first', '20');
+  try {
+    const token = await getTwitchToken();
+    const url = new URL('https://api.twitch.tv/helix/streams');
+    url.searchParams.set('first', '20');
 
-  const res = await fetch(url, {
-    headers: {
-      'Client-ID': TWITCH_CLIENT_ID,
-      Authorization: `Bearer ${token}`,
-    },
-  });
+    const res = await fetch(url, {
+      headers: {
+        'Client-ID': TWITCH_CLIENT_ID,
+        Authorization: `Bearer ${token}`,
+      },
+    });
 
-  if (!res.ok) return { metas: [] };
+    if (!res.ok) {
+      const details = await res.text();
+      console.error(`Erro Helix streams: ${res.status} - ${details}`);
+      return { metas: [], cacheMaxAge: 30 };
+    }
 
-  const { data = [] } = await res.json();
-  const query = extra?.search?.toLowerCase().trim();
+    const { data = [] } = await res.json();
+    const query = extra?.search?.toLowerCase().trim();
 
-  const filtered = query
-    ? data.filter(
-        (s) =>
-          s.user_name.toLowerCase().includes(query) ||
-          s.game_name.toLowerCase().includes(query) ||
-          s.title.toLowerCase().includes(query)
-      )
-    : data;
+    const filtered = query
+      ? data.filter(
+          (s) =>
+            s.user_name.toLowerCase().includes(query) ||
+            s.game_name.toLowerCase().includes(query) ||
+            s.title.toLowerCase().includes(query)
+        )
+      : data;
 
-  const metas = filtered.map((stream) => ({
-    id: `tw:${stream.user_login}`,
-    type: 'tv',
-    name: `${stream.user_name} — ${stream.game_name || 'Live'}`,
-    poster: stream.thumbnail_url
-      .replace('{width}', '600')
-      .replace('{height}', '900'),
-    posterShape: 'regular',
-    description: `${stream.title}\nEspectadores: ${stream.viewer_count}`,
-  }));
+    const metas = filtered.map((stream) => ({
+      id: `tw:${stream.user_login}`,
+      type: 'tv',
+      name: `${stream.user_name} — ${stream.game_name || 'Live'}`,
+      poster: stream.thumbnail_url
+        .replace('{width}', '600')
+        .replace('{height}', '900'),
+      posterShape: 'regular',
+      description: `${stream.title}\nEspectadores: ${stream.viewer_count}`,
+    }));
 
-  return { metas, cacheMaxAge: 120 };
+    return { metas, cacheMaxAge: 120 };
+  } catch (err) {
+    console.error('defineCatalogHandler error:', err.message);
+    return { metas: [], cacheMaxAge: 15 };
+  }
 });
 
 builder.defineStreamHandler(async ({ id }) => {
