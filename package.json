@@ -1,0 +1,7 @@
+{
+  "name": "stremio-twitch",
+  "version": "0.1.0",
+  "dependencies": {
+    "stremio-addon-sdk": "^1.6.10"
+  }
+}
