@@ -1,6 +1,7 @@
 const { addonBuilder, getRouter } = require('stremio-addon-sdk');
 
 const ID_PREFIX = 'twitch-vpcs84:';
+const TARGET_LIMIT = 100;
 
 let cachedToken = null;
 let tokenExpiresAt = 0;
@@ -48,9 +49,44 @@ async function getTwitchToken(clientId, clientSecret) {
   return cachedToken;
 }
 
+async function fetchTwitchStreams(clientId, token, limit = TARGET_LIMIT) {
+  const streams = [];
+  let cursor = null;
+
+  while (streams.length < limit) {
+    const pageSize = Math.min(100, limit - streams.length);
+    const url = new URL('https://api.twitch.tv/helix/streams');
+    url.searchParams.set('first', String(pageSize));
+    if (cursor) {
+      url.searchParams.set('after', cursor);
+    }
+
+    const res = await fetch(url, {
+      headers: {
+        'Client-ID': clientId,
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    if (!res.ok) {
+      const details = await res.text();
+      throw new Error(`Erro Helix streams: ${res.status} - ${details}`);
+    }
+
+    const payload = await res.json();
+    const pageData = payload.data || [];
+    streams.push(...pageData);
+
+    cursor = payload.pagination?.cursor || null;
+    if (!cursor || pageData.length === 0) break;
+  }
+
+  return streams.slice(0, limit);
+}
+
 const manifest = {
   id: 'com.vpcs84.twitch-live',
-  version: '0.2.2',
+  version: '0.2.3',
   name: 'Twitch Live Catalog',
   description: 'Catálogo de transmissões ao vivo da Twitch no Stremio',
   resources: ['catalog', 'meta', 'stream'],
@@ -73,23 +109,7 @@ builder.defineCatalogHandler(async ({ extra }) => {
     const { clientId, clientSecret } = getTwitchCredentials();
     const token = await getTwitchToken(clientId, clientSecret);
 
-    const url = new URL('https://api.twitch.tv/helix/streams');
-    url.searchParams.set('first', '20');
-
-    const res = await fetch(url, {
-      headers: {
-        'Client-ID': clientId,
-        Authorization: `Bearer ${token}`,
-      },
-    });
-
-    if (!res.ok) {
-      const details = await res.text();
-      console.error(`Erro Helix streams: ${res.status} - ${details}`);
-      return { metas: [], cacheMaxAge: 30 };
-    }
-
-    const { data = [] } = await res.json();
+    const data = await fetchTwitchStreams(clientId, token, TARGET_LIMIT);
     const query = extra?.search?.toLowerCase().trim();
 
     const filtered = query
