@@ -1,40 +1,29 @@
 const { addonBuilder, getRouter } = require('stremio-addon-sdk');
 
-const TWITCH_CLIENT_ID = process.env.TWITCH_CLIENT_ID?.trim();
-const TWITCH_CLIENT_SECRET = process.env.TWITCH_CLIENT_SECRET?.trim();
-
 let cachedToken = null;
 let tokenExpiresAt = 0;
-let loggedEnvCheck = false;
 
-function logEnvDiagnostics() {
-  if (loggedEnvCheck) return;
-  loggedEnvCheck = true;
+function getTwitchCredentials() {
+  const clientId = process.env.TWITCH_CLIENT_ID?.trim();
+  const clientSecret = process.env.TWITCH_CLIENT_SECRET?.trim();
 
-  console.log('Twitch env check:', {
-    hasId: Boolean(TWITCH_CLIENT_ID),
-    idLen: TWITCH_CLIENT_ID ? TWITCH_CLIENT_ID.length : 0,
-    hasSecret: Boolean(TWITCH_CLIENT_SECRET),
-    secretLen: TWITCH_CLIENT_SECRET ? TWITCH_CLIENT_SECRET.length : 0,
-  });
-}
-
-async function getTwitchToken() {
-  logEnvDiagnostics();
-
-  if (!TWITCH_CLIENT_ID || !TWITCH_CLIENT_SECRET) {
+  if (!clientId || !clientSecret) {
     throw new Error(
       'Variáveis TWITCH_CLIENT_ID ou TWITCH_CLIENT_SECRET ausentes no ambiente'
     );
   }
 
+  return { clientId, clientSecret };
+}
+
+async function getTwitchToken(clientId, clientSecret) {
   if (cachedToken && Date.now() < tokenExpiresAt) {
     return cachedToken;
   }
 
   const params = new URLSearchParams({
-    client_id: TWITCH_CLIENT_ID,
-    client_secret: TWITCH_CLIENT_SECRET,
+    client_id: clientId,
+    client_secret: clientSecret,
     grant_type: 'client_credentials',
   });
 
@@ -59,7 +48,7 @@ async function getTwitchToken() {
 
 const manifest = {
   id: 'org.exemplo.twitch',
-  version: '0.1.1',
+  version: '0.2.0',
   name: 'Twitch Live Catalog',
   description: 'Catálogo de transmissões ao vivo da Twitch no Stremio',
   resources: ['catalog', 'stream'],
@@ -79,13 +68,15 @@ const builder = new addonBuilder(manifest);
 
 builder.defineCatalogHandler(async ({ extra }) => {
   try {
-    const token = await getTwitchToken();
+    const { clientId, clientSecret } = getTwitchCredentials();
+    const token = await getTwitchToken(clientId, clientSecret);
+
     const url = new URL('https://api.twitch.tv/helix/streams');
     url.searchParams.set('first', '20');
 
     const res = await fetch(url, {
       headers: {
-        'Client-ID': TWITCH_CLIENT_ID,
+        'Client-ID': clientId,
         Authorization: `Bearer ${token}`,
       },
     });
