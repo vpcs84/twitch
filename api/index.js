@@ -50,10 +50,10 @@ async function getTwitchToken(clientId, clientSecret) {
 
 const manifest = {
   id: 'com.vpcs84.twitch-live',
-  version: '0.2.1',
+  version: '0.2.2',
   name: 'Twitch Live Catalog',
   description: 'Catálogo de transmissões ao vivo da Twitch no Stremio',
-  resources: ['catalog', 'stream'],
+  resources: ['catalog', 'meta', 'stream'],
   types: ['tv'],
   idPrefixes: [ID_PREFIX],
   catalogs: [
@@ -116,6 +116,69 @@ builder.defineCatalogHandler(async ({ extra }) => {
   } catch (err) {
     console.error('defineCatalogHandler error:', err.message);
     return { metas: [], cacheMaxAge: 15 };
+  }
+});
+
+builder.defineMetaHandler(async ({ id }) => {
+  if (!id.startsWith(ID_PREFIX)) return { meta: null };
+  const login = id.slice(ID_PREFIX.length);
+
+  try {
+    const { clientId, clientSecret } = getTwitchCredentials();
+    const token = await getTwitchToken(clientId, clientSecret);
+
+    const url = new URL('https://api.twitch.tv/helix/streams');
+    url.searchParams.set('user_login', login);
+
+    const res = await fetch(url, {
+      headers: {
+        'Client-ID': clientId,
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    const { data = [] } = res.ok ? await res.json() : { data: [] };
+    const stream = data[0];
+
+    if (stream) {
+      return {
+        meta: {
+          id,
+          type: 'tv',
+          name: `${stream.user_name} — ${stream.game_name || 'Live'}`,
+          poster: stream.thumbnail_url
+            .replace('{width}', '600')
+            .replace('{height}', '900'),
+          background: stream.thumbnail_url
+            .replace('{width}', '1280')
+            .replace('{height}', '720'),
+          posterShape: 'regular',
+          description: `${stream.title}\nEspectadores: ${stream.viewer_count}`,
+        },
+        cacheMaxAge: 60,
+      };
+    }
+
+    return {
+      meta: {
+        id,
+        type: 'tv',
+        name: login,
+        description: 'Canal da Twitch (atualmente offline ou indisponível).',
+      },
+      cacheMaxAge: 60,
+    };
+  } catch (err) {
+    console.error('defineMetaHandler error:', err.message);
+    return {
+      meta: {
+        id,
+        type: 'tv',
+        name: login,
+        description: 'Abrir canal na Twitch.',
+      },
+      cacheMaxAge: 30,
+    };
   }
 });
 
