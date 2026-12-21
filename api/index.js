@@ -1,5 +1,7 @@
 const { addonBuilder, getRouter } = require('stremio-addon-sdk');
 
+const ID_PREFIX = 'twitch-vpcs84:';
+
 let cachedToken = null;
 let tokenExpiresAt = 0;
 
@@ -47,17 +49,17 @@ async function getTwitchToken(clientId, clientSecret) {
 }
 
 const manifest = {
-  id: 'org.exemplo.twitch',
-  version: '0.2.0',
+  id: 'com.vpcs84.twitch-live',
+  version: '0.2.1',
   name: 'Twitch Live Catalog',
   description: 'Catálogo de transmissões ao vivo da Twitch no Stremio',
   resources: ['catalog', 'stream'],
   types: ['tv'],
-  idPrefixes: ['tw:'],
+  idPrefixes: [ID_PREFIX],
   catalogs: [
     {
       type: 'tv',
-      id: 'twitch-top',
+      id: 'twitch-vpcs84-top',
       name: 'Twitch Ao Vivo',
       extra: [{ name: 'search', isRequired: false }],
     },
@@ -100,7 +102,7 @@ builder.defineCatalogHandler(async ({ extra }) => {
       : data;
 
     const metas = filtered.map((stream) => ({
-      id: `tw:${stream.user_login}`,
+      id: `${ID_PREFIX}${stream.user_login}`,
       type: 'tv',
       name: `${stream.user_name} — ${stream.game_name || 'Live'}`,
       poster: stream.thumbnail_url
@@ -118,8 +120,8 @@ builder.defineCatalogHandler(async ({ extra }) => {
 });
 
 builder.defineStreamHandler(async ({ id }) => {
-  if (!id.startsWith('tw:')) return { streams: [] };
-  const login = id.replace('tw:', '');
+  if (!id.startsWith(ID_PREFIX)) return { streams: [] };
+  const login = id.slice(ID_PREFIX.length);
 
   return {
     streams: [
