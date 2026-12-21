@@ -1,6 +1,7 @@
 const { addonBuilder, getRouter } = require('stremio-addon-sdk');
 
 const ID_PREFIX = 'twitch-vpcs84:';
+const CAT_PREFIX = 'twitch-vpcs84-cat:';
 const TARGET_LIMIT = 100;
 const EXCLUDED_GAMES = ['just chatting'];
 
@@ -88,14 +89,43 @@ async function fetchTwitchStreams(clientId, token, limit = TARGET_LIMIT) {
   return streams.slice(0, limit);
 }
 
+async function fetchTopCategories(clientId, token, limit = 100) {
+  const url = new URL('https://api.twitch.tv/helix/games/top');
+  url.searchParams.set('first', String(Math.min(100, limit)));
+
+  const res = await fetch(url, {
+    headers: {
+      'Client-ID': clientId,
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  if (!res.ok) {
+    const details = await res.text();
+    throw new Error(`Erro Helix games/top: ${res.status} - ${details}`);
+  }
+
+  const payload = await res.json();
+  const data = payload.data || [];
+
+  return data.filter(
+    (g) => !EXCLUDED_GAMES.includes((g.name || '').toLowerCase().trim())
+  );
+}
+
+function formatBoxArt(url, width = 600, height = 800) {
+  if (!url) return undefined;
+  return url.replace('{width}', String(width)).replace('{height}', String(height));
+}
+
 const manifest = {
   id: 'com.vpcs84.twitch-live',
-  version: '0.2.4',
+  version: '0.2.5',
   name: 'Twitch Live Catalog',
-  description: 'Catálogo de transmissões ao vivo da Twitch no Stremio',
+  description: 'Catálogo de transmissões ao vivo e diretório de categorias da Twitch no Stremio',
   resources: ['catalog', 'meta', 'stream'],
   types: ['tv'],
-  idPrefixes: [ID_PREFIX],
+  idPrefixes: [ID_PREFIX, CAT_PREFIX],
   catalogs: [
     {
       type: 'tv',
@@ -103,19 +133,42 @@ const manifest = {
       name: 'Twitch Ao Vivo',
       extra: [{ name: 'search', isRequired: false }],
     },
+    {
+      type: 'tv',
+      id: 'twitch-vpcs84-directory',
+      name: 'Twitch Diretório',
+      extra: [{ name: 'search', isRequired: false }],
+    },
   ],
 };
 
 const builder = new addonBuilder(manifest);
 
-builder.defineCatalogHandler(async ({ extra }) => {
+builder.defineCatalogHandler(async ({ id, extra }) => {
   try {
     const { clientId, clientSecret } = getTwitchCredentials();
     const token = await getTwitchToken(clientId, clientSecret);
-
-    const data = await fetchTwitchStreams(clientId, token, TARGET_LIMIT);
     const query = extra?.search?.toLowerCase().trim();
 
+    if (id === 'twitch-vpcs84-directory') {
+      const categories = await fetchTopCategories(clientId, token, 100);
+      const filtered = query
+        ? categories.filter((c) => c.name.toLowerCase().includes(query))
+        : categories;
+
+      const metas = filtered.map((cat) => ({
+        id: `${CAT_PREFIX}${cat.id}`,
+        type: 'tv',
+        name: cat.name,
+        poster: formatBoxArt(cat.box_art_url, 600, 800),
+        posterShape: 'poster',
+        description: `Categoria da Twitch: ${cat.name}`,
+      }));
+
+      return { metas, cacheMaxAge: 300 };
+    }
+
+    const data = await fetchTwitchStreams(clientId, token, TARGET_LIMIT);
     const filtered = query
       ? data.filter(
           (s) =>
@@ -144,12 +197,53 @@ builder.defineCatalogHandler(async ({ extra }) => {
 });
 
 builder.defineMetaHandler(async ({ id }) => {
-  if (!id.startsWith(ID_PREFIX)) return { meta: null };
-  const login = id.slice(ID_PREFIX.length);
-
   try {
     const { clientId, clientSecret } = getTwitchCredentials();
     const token = await getTwitchToken(clientId, clientSecret);
+
+    if (id.startsWith(CAT_PREFIX)) {
+      const gameId = id.slice(CAT_PREFIX.length);
+      const url = new URL('https://api.twitch.tv/helix/games');
+      url.searchParams.set('id', gameId);
+
+      const res = await fetch(url, {
+        headers: {
+          'Client-ID': clientId,
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      const { data = [] } = res.ok ? await res.json() : { data: [] };
+      const game = data[0];
+
+      if (game) {
+        return {
+          meta: {
+            id,
+            type: 'tv',
+            name: game.name,
+            poster: formatBoxArt(game.box_art_url, 600, 800),
+            background: formatBoxArt(game.box_art_url, 1280, 720),
+            posterShape: 'poster',
+            description: `Explore transmissões ao vivo na categoria ${game.name} na Twitch.`,
+          },
+          cacheMaxAge: 300,
+        };
+      }
+
+      return {
+        meta: {
+          id,
+          type: 'tv',
+          name: 'Categoria da Twitch',
+          description: 'Abrir diretório na Twitch.',
+        },
+        cacheMaxAge: 60,
+      };
+    }
+
+    if (!id.startsWith(ID_PREFIX)) return { meta: null };
+    const login = id.slice(ID_PREFIX.length);
 
     const url = new URL('https://api.twitch.tv/helix/streams');
     url.searchParams.set('user_login', login);
@@ -198,8 +292,8 @@ builder.defineMetaHandler(async ({ id }) => {
       meta: {
         id,
         type: 'tv',
-        name: login,
-        description: 'Abrir canal na Twitch.',
+        name: 'Twitch',
+        description: 'Abrir na Twitch.',
       },
       cacheMaxAge: 30,
     };
@@ -207,6 +301,18 @@ builder.defineMetaHandler(async ({ id }) => {
 });
 
 builder.defineStreamHandler(async ({ id }) => {
+  if (id.startsWith(CAT_PREFIX)) {
+    const gameId = id.slice(CAT_PREFIX.length);
+    return {
+      streams: [
+        {
+          title: 'Abrir categoria no Diretório da Twitch',
+          externalUrl: `https://m.twitch.tv/directory`,
+        },
+      ],
+    };
+  }
+
   if (!id.startsWith(ID_PREFIX)) return { streams: [] };
   const login = id.slice(ID_PREFIX.length);
 
