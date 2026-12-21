@@ -2,6 +2,7 @@ const { addonBuilder, getRouter } = require('stremio-addon-sdk');
 
 const ID_PREFIX = 'twitch-vpcs84:';
 const TARGET_LIMIT = 100;
+const EXCLUDED_GAMES = ['just chatting'];
 
 let cachedToken = null;
 let tokenExpiresAt = 0;
@@ -54,9 +55,8 @@ async function fetchTwitchStreams(clientId, token, limit = TARGET_LIMIT) {
   let cursor = null;
 
   while (streams.length < limit) {
-    const pageSize = Math.min(100, limit - streams.length);
     const url = new URL('https://api.twitch.tv/helix/streams');
-    url.searchParams.set('first', String(pageSize));
+    url.searchParams.set('first', '100');
     if (cursor) {
       url.searchParams.set('after', cursor);
     }
@@ -75,7 +75,11 @@ async function fetchTwitchStreams(clientId, token, limit = TARGET_LIMIT) {
 
     const payload = await res.json();
     const pageData = payload.data || [];
-    streams.push(...pageData);
+
+    const filtered = pageData.filter(
+      (s) => !EXCLUDED_GAMES.includes((s.game_name || '').toLowerCase().trim())
+    );
+    streams.push(...filtered);
 
     cursor = payload.pagination?.cursor || null;
     if (!cursor || pageData.length === 0) break;
@@ -86,7 +90,7 @@ async function fetchTwitchStreams(clientId, token, limit = TARGET_LIMIT) {
 
 const manifest = {
   id: 'com.vpcs84.twitch-live',
-  version: '0.2.3',
+  version: '0.2.4',
   name: 'Twitch Live Catalog',
   description: 'Catálogo de transmissões ao vivo da Twitch no Stremio',
   resources: ['catalog', 'meta', 'stream'],
@@ -132,7 +136,7 @@ builder.defineCatalogHandler(async ({ extra }) => {
       description: `${stream.title}\nEspectadores: ${stream.viewer_count}`,
     }));
 
-    return { metas, cacheMaxAge: 120 };
+    return { metas, cacheMaxAge: 180 };
   } catch (err) {
     console.error('defineCatalogHandler error:', err.message);
     return { metas: [], cacheMaxAge: 15 };
