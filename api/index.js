@@ -113,14 +113,14 @@ async function fetchTopCategories(clientId, token, limit = 100) {
   );
 }
 
-function formatBoxArt(url, width = 600, height = 800) {
+function formatBoxArt(url, width = 640, height = 360) {
   if (!url) return undefined;
   return url.replace('{width}', String(width)).replace('{height}', String(height));
 }
 
 const manifest = {
   id: 'com.vpcs84.twitch-live',
-  version: '0.2.5',
+  version: '0.2.6',
   name: 'Twitch Live Catalog',
   description: 'Catálogo de transmissões ao vivo e diretório de categorias da Twitch no Stremio',
   resources: ['catalog', 'meta', 'stream'],
@@ -160,8 +160,8 @@ builder.defineCatalogHandler(async ({ id, extra }) => {
         id: `${CAT_PREFIX}${cat.id}`,
         type: 'tv',
         name: cat.name,
-        poster: formatBoxArt(cat.box_art_url, 600, 800),
-        posterShape: 'poster',
+        poster: formatBoxArt(cat.box_art_url, 640, 360),
+        posterShape: 'landscape',
         description: `Categoria da Twitch: ${cat.name}`,
       }));
 
@@ -183,9 +183,9 @@ builder.defineCatalogHandler(async ({ id, extra }) => {
       type: 'tv',
       name: `${stream.user_name} — ${stream.game_name || 'Live'}`,
       poster: stream.thumbnail_url
-        .replace('{width}', '600')
-        .replace('{height}', '900'),
-      posterShape: 'regular',
+        .replace('{width}', '640')
+        .replace('{height}', '360'),
+      posterShape: 'landscape',
       description: `${stream.title}\nEspectadores: ${stream.viewer_count}`,
     }));
 
@@ -222,9 +222,9 @@ builder.defineMetaHandler(async ({ id }) => {
             id,
             type: 'tv',
             name: game.name,
-            poster: formatBoxArt(game.box_art_url, 600, 800),
+            poster: formatBoxArt(game.box_art_url, 640, 360),
             background: formatBoxArt(game.box_art_url, 1280, 720),
-            posterShape: 'poster',
+            posterShape: 'landscape',
             description: `Explore transmissões ao vivo na categoria ${game.name} na Twitch.`,
           },
           cacheMaxAge: 300,
@@ -265,12 +265,12 @@ builder.defineMetaHandler(async ({ id }) => {
           type: 'tv',
           name: `${stream.user_name} — ${stream.game_name || 'Live'}`,
           poster: stream.thumbnail_url
-            .replace('{width}', '600')
-            .replace('{height}', '900'),
+            .replace('{width}', '640')
+            .replace('{height}', '360'),
           background: stream.thumbnail_url
             .replace('{width}', '1280')
             .replace('{height}', '720'),
-          posterShape: 'regular',
+          posterShape: 'landscape',
           description: `${stream.title}\nEspectadores: ${stream.viewer_count}`,
         },
         cacheMaxAge: 60,
@@ -302,7 +302,6 @@ builder.defineMetaHandler(async ({ id }) => {
 
 builder.defineStreamHandler(async ({ id }) => {
   if (id.startsWith(CAT_PREFIX)) {
-    const gameId = id.slice(CAT_PREFIX.length);
     return {
       streams: [
         {
